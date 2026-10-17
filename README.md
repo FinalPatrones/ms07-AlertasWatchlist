@@ -9,7 +9,7 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Lenguaje / framework | Go · Gin |
 | Almacenamiento | db01 PostgreSQL (`bd_alertas`) · db05 redis-state (índice) · db04 redis-cache (ticks) · db03 MongoDB (solo lectura) |
 | Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Sin código: solo documentación inicial |
+| Estado | Esqueleto del framework inicializado; sin lógica de negocio |
 
 ## Qué hace
 
@@ -68,6 +68,18 @@ Un day trader no puede mirar la pantalla todo el día: necesita que el sistema l
 ## Pendientes
 
 - El catálogo tiene una diferencia: las figuras dicen que ms07 "solo lee db03" y compara contra el comportamiento medio, y le atribuyen también `FluctuacionSignificativa`; la ficha y la tabla de eventos describen la evaluación por ZSET sobre los ticks y asignan `FluctuacionSignificativa` a ms03. Este README toma ambas descripciones; hay que unificarlas en el catálogo.
+
+## Ejecución local
+
+Esqueleto con Gin v1.12.0 (Go 1.25). El punto de entrada es `cmd/servidor/main.go`, con un endpoint `GET /salud`.
+
+```bash
+go test ./...             # pruebas
+go run ./cmd/servidor     # levanta el servicio en http://localhost:8080 (variable PUERTO)
+curl localhost:8080/salud
+```
+
+Requiere Go 1.25 o superior.
 
 ## Referencias
 
