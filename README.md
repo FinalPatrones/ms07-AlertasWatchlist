@@ -9,7 +9,7 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Lenguaje / framework | Go · Gin |
 | Almacenamiento | db01 PostgreSQL (`bd_alertas`) · db05 redis-state (índice) · db04 redis-cache (ticks) · db03 MongoDB (solo lectura) |
 | Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Esqueleto del framework inicializado; sin lógica de negocio |
+| Estado | Alertas de precio en producción (reglas, evaluación por ticks, `AlertaDisparada` con outbox). Watchlist pendiente (AUD-168). |
 
 ## Qué hace
 
@@ -69,19 +69,55 @@ Un day trader no puede mirar la pantalla todo el día: necesita que el sistema l
 
 - El catálogo tiene una diferencia: las figuras dicen que ms07 "solo lee db03" y compara contra el comportamiento medio, y le atribuyen también `FluctuacionSignificativa`; la ficha y la tabla de eventos describen la evaluación por ZSET sobre los ticks y asignan `FluctuacionSignificativa` a ms03. Este README toma ambas descripciones; hay que unificarlas en el catálogo.
 
+## API (implementada el 8 nov, AUD-169)
+
+Detrás de inf01 en `/api/alertas` y `/api/admin/alertas`; especificación en `GET /docs/openapi.json` (Swagger UI en `/docs/`, por la IP en `/ms07/docs/`).
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/alertas` | Reglas del usuario con su último disparo y conteo, más `maximoActivas` y `enfriamientoSegundos`. |
+| POST | `/alertas` | Crea una regla ACTIVA: `{ticker, direccion: SOBRE\|BAJO, umbral, recurrente}`. Valida el ticker con ms03 (`GET /cotizaciones/{ticker}`); si ms03 no responde, la acepta. |
+| PATCH | `/alertas/{id}` | Cambia `direccion`, `umbral`, `recurrente` o `estado` (`PAUSADA` la saca de la evaluación; `ACTIVA` la reanuda o reactiva una `DISPARADA`). |
+| DELETE | `/alertas/{id}` | Borra la regla y su historial. |
+| GET | `/alertas/{id}/historial` | Los 100 disparos más recientes. |
+| POST | `/admin/alertas/reindexar` | Solo `ADMINISTRADOR`: reconstruye el índice de db05 desde db01 (también se hace al arrancar). |
+
+Errores `{error, mensaje}`: `datos_invalidos` (400), `sin_identidad` (401), `premium_requerido` / `sin_permiso` (403), `regla_no_encontrada` (404, también si es de otro usuario), `limite_reglas` (409), `ticker_no_encontrado` (422).
+
+**Evaluación:** un tick de `ticks.{ticker}` → `ZRANGEBYSCORE` en `alertas:{ticker}:sobre|bajo` → por cada candidata, una transacción en db01 con la fila bloqueada (`FOR UPDATE`) que confirma con precisión decimal que sigue ACTIVA, que el precio la cumple y que pasó el enfriamiento; inserta `disparo_alerta`, deja la regla `DISPARADA` si no es recurrente y escribe `AlertaDisparada` en el outbox. Dos instancias o dos ticks a la vez no duplican el aviso. El relevo publica el outbox en `/soporte` (`acciones.eventos`, clave `AlertaDisparada`, `message_id` = `eventId`, persistente, publisher confirms) y ms08 avisa por el canal de `ALERTA_PRECIO`.
+
+**Suscripción a precios:** ms07 hace `SUBSCRIBE ticks.{ticker}` por cada ticker con reglas activas (al cambiar una regla y cada 30 s). Así ms03 sabe qué transmitir (lee `PUBSUB CHANNELS`).
+
+## Acceso: hoy cualquier usuario, mañana solo premium
+
+`internal/acceso` define el puerto `Politica` con dos implementaciones: `Abierta` (vigente) y `SoloPremium`. La API no cambia. Para limitar a premium:
+
+1. **inf04 (Nginx):** reenviar la cabecera que ms01 ya devuelve en `/auth/verificar`: `auth_request_set $usuario_premium $upstream_http_x_usuario_premium;` y `proxy_set_header X-Usuario-Premium $usuario_premium;`.
+2. **Infisical `prod` `/ms07`:** `ALERTAS_SOLO_PREMIUM=true` y correr el workflow de inf05 (etiqueta `secretos`). Sin la cabecera del paso 1, `SoloPremium` niega a todos (falla cerrado).
+3. **Opcional:** consumir `SuscripcionCancelada` de `ms07.eventos` (la cola ya existe en inf02) para pausar las reglas de quien deja de ser premium.
+
+El frontend ya muestra el muro Premium con un 403 `premium_requerido`.
+
+## Configuración
+
+| Variable | Origen | Por defecto |
+|---|---|---|
+| `DATABASE_URL`, `REDIS_STATE_URL`, `REDIS_CACHE_URL`, `RABBITMQ_URL_SOPORTE` | `ms07.datos.env` (inf05, rol `bases_datos`) | `DATABASE_URL` obligatoria; sin db05 el índice va en memoria, sin db04 no se evalúa, sin inf02 los eventos esperan en el outbox. |
+| `ALERTAS_SOLO_PREMIUM` | Infisical `/ms07` | `false` |
+| `ALERTAS_MAX_ACTIVAS` | Infisical `/ms07` | `50` reglas ACTIVA por usuario |
+| `ALERTAS_ENFRIAMIENTO` | Infisical `/ms07` | `15m` entre avisos de una regla recurrente |
+| `MS03_URL` | — | `http://ms03:8080` (`no` = no validar el ticker) |
+| `OUTBOX_INTERVALO`, `TICKS_RESINCRONIZAR`, `SALUD_TIEMPO_CHEQUEO` | — | `1s`, `30s`, `2s` |
+
+`GET /salud` muestra la política, los tickers suscritos y el estado de db01 (503 si falla), db05, db04 e inf02 (más de 100 eventos sin publicar = error).
+
 ## Ejecución local
 
-Esqueleto con Gin v1.12.0 (Go 1.25). El punto de entrada es `cmd/servidor/main.go`, con un endpoint `GET /salud`.
-
 ```bash
-go test ./...             # pruebas
-go run ./cmd/servidor     # levanta el servicio en http://localhost:8080 (variable PUERTO)
-curl localhost:8080/salud
+make bases                 # PostgreSQL y RabbitMQ temporales; imprime MS07_PG_PRUEBAS y RABBIT_URL_PRUEBAS
+export MS07_PG_PRUEBAS=… RABBIT_URL_PRUEBAS=…
+make calidad               # build, vet, staticcheck, golangci-lint y pruebas (cobertura >= 80 %)
+make integracion           # ms07 contra esa base y la colección Postman (postman/)
+make local                 # http://localhost:8107; pase X-Usuario-Id como lo haría inf01
+make bases-detener
 ```
-
-Requiere Go 1.25 o superior.
-
-## Referencias
-
-- Catálogo de arquitectura, sección 3.3 y Figuras 1 y 2.
-- [contratos.md](contratos.md)
