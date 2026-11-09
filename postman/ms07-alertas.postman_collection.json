@@ -1,0 +1,221 @@
+{
+  "info": {
+    "name": "ms07 · Alertas de precio",
+    "description": "Pruebas de integración de ms07 (make integracion). En local se envían X-Usuario-* como lo haría inf01; contra la VPS, inf01 los reemplaza con los del token (variable token).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.collectionVariables.get('usuarioId')) {",
+          "  pm.collectionVariables.set('usuarioId', pm.variables.replaceIn('{{$guid}}'));",
+          "}",
+          "const token = pm.environment.get('token');",
+          "if (token) { pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + token }); }"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "usuarioId", "value": "" },
+    { "key": "reglaId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Salud",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('responde ok con db01', () => {",
+        "  pm.response.to.have.status(200);",
+        "  const s = pm.response.json();",
+        "  pm.expect(s.servicio).to.eql('ms07');",
+        "  pm.expect(s.dependencias.db01).to.eql('ok');",
+        "  pm.expect(s.politica).to.eql('abierta');",
+        "});"
+      ] } }],
+      "request": { "method": "GET", "url": "{{saludUrl}}" }
+    },
+    {
+      "name": "Sin usuario: 401",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('401 sin_identidad', () => {",
+        "  pm.response.to.have.status(401);",
+        "  pm.expect(pm.response.json().error).to.eql('sin_identidad');",
+        "});"
+      ] } }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/alertas" }
+    },
+    {
+      "name": "Crear regla",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('201 con la regla ACTIVA', () => {",
+        "  pm.response.to.have.status(201);",
+        "  const r = pm.response.json();",
+        "  pm.expect(r.ticker).to.eql('AAPL');",
+        "  pm.expect(r.umbral).to.eql('230.5');",
+        "  pm.expect(r.estado).to.eql('ACTIVA');",
+        "  pm.expect(r.disparos).to.eql(0);",
+        "  pm.collectionVariables.set('reglaId', r.id);",
+        "});"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Usuario-Id", "value": "{{usuarioId}}" }
+        ],
+        "body": { "mode": "raw", "raw": "{\"ticker\":\"aapl\",\"direccion\":\"SOBRE\",\"umbral\":\"230.50\",\"recurrente\":false}" },
+        "url": "{{baseUrl}}/alertas"
+      }
+    },
+    {
+      "name": "Crear regla inválida: 400",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('400 datos_invalidos', () => {",
+        "  pm.response.to.have.status(400);",
+        "  pm.expect(pm.response.json().error).to.eql('datos_invalidos');",
+        "});"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Usuario-Id", "value": "{{usuarioId}}" }
+        ],
+        "body": { "mode": "raw", "raw": "{\"ticker\":\"AAPL\",\"direccion\":\"ARRIBA\",\"umbral\":0}" },
+        "url": "{{baseUrl}}/alertas"
+      }
+    },
+    {
+      "name": "Listar reglas",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('incluye la regla creada', () => {",
+        "  pm.response.to.have.status(200);",
+        "  const l = pm.response.json();",
+        "  pm.expect(l.reglas.map((r) => r.id)).to.include(pm.collectionVariables.get('reglaId'));",
+        "  pm.expect(l.maximoActivas).to.be.above(0);",
+        "});"
+      ] } }],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "X-Usuario-Id", "value": "{{usuarioId}}" }],
+        "url": "{{baseUrl}}/alertas"
+      }
+    },
+    {
+      "name": "Otro usuario no la ve",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('404 para otro usuario', () => pm.response.to.have.status(404));"
+      ] } }],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "X-Usuario-Id", "value": "{{$guid}}" }],
+        "url": "{{baseUrl}}/alertas/{{reglaId}}/historial"
+      }
+    },
+    {
+      "name": "Pausar regla",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('queda PAUSADA con el umbral nuevo', () => {",
+        "  pm.response.to.have.status(200);",
+        "  const r = pm.response.json();",
+        "  pm.expect(r.estado).to.eql('PAUSADA');",
+        "  pm.expect(r.umbral).to.eql('225');",
+        "});"
+      ] } }],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Usuario-Id", "value": "{{usuarioId}}" }
+        ],
+        "body": { "mode": "raw", "raw": "{\"estado\":\"PAUSADA\",\"umbral\":225}" },
+        "url": "{{baseUrl}}/alertas/{{reglaId}}"
+      }
+    },
+    {
+      "name": "Historial vacío",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('sin disparos', () => {",
+        "  pm.response.to.have.status(200);",
+        "  pm.expect(pm.response.json().disparos).to.eql([]);",
+        "});"
+      ] } }],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "X-Usuario-Id", "value": "{{usuarioId}}" }],
+        "url": "{{baseUrl}}/alertas/{{reglaId}}/historial"
+      }
+    },
+    {
+      "name": "Reindexar sin rol: 403",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('403 sin_permiso', () => pm.response.to.have.status(403));"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Usuario-Id", "value": "{{usuarioId}}" },
+          { "key": "X-Usuario-Roles", "value": "INVERSIONISTA" }
+        ],
+        "url": "{{baseUrl}}/admin/alertas/reindexar"
+      }
+    },
+    {
+      "name": "Reindexar como administrador",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('200 con el conteo', () => {",
+        "  pm.response.to.have.status(200);",
+        "  pm.expect(pm.response.json()).to.have.property('reglas');",
+        "});"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Usuario-Id", "value": "{{usuarioId}}" },
+          { "key": "X-Usuario-Roles", "value": "ADMINISTRADOR" }
+        ],
+        "url": "{{baseUrl}}/admin/alertas/reindexar"
+      }
+    },
+    {
+      "name": "Eliminar regla",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('204', () => pm.response.to.have.status(204));"
+      ] } }],
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "X-Usuario-Id", "value": "{{usuarioId}}" }],
+        "url": "{{baseUrl}}/alertas/{{reglaId}}"
+      }
+    },
+    {
+      "name": "Eliminar de nuevo: 404",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('404 regla_no_encontrada', () => {",
+        "  pm.response.to.have.status(404);",
+        "  pm.expect(pm.response.json().error).to.eql('regla_no_encontrada');",
+        "});"
+      ] } }],
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "X-Usuario-Id", "value": "{{usuarioId}}" }],
+        "url": "{{baseUrl}}/alertas/{{reglaId}}"
+      }
+    },
+    {
+      "name": "Documentación OpenAPI",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('incluye las rutas de alertas', () => {",
+        "  pm.response.to.have.status(200);",
+        "  const e = pm.response.json();",
+        "  pm.expect(e.openapi).to.match(/^3\\./);",
+        "  pm.expect(Object.keys(e.paths)).to.include.members(['/alertas', '/alertas/{id}', '/alertas/{id}/historial']);",
+        "});"
+      ] } }],
+      "request": { "method": "GET", "url": "{{docsUrl}}" }
+    }
+  ]
+}

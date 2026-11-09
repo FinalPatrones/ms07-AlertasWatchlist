@@ -1,0 +1,40 @@
+# Calidad en cada PR hacia main, en los servidores de GitHub (no en la VPS):
+# go build, go vet, staticcheck, golangci-lint, pruebas y cobertura >= 80 %.
+# Lo mismo que `make calidad`, con PostgreSQL y RabbitMQ reales.
+name: Calidad
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  calidad:
+    name: Linters y pruebas
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: pruebas
+          POSTGRES_DB: bd_alertas
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        ports: ["5672:5672"]
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 10s --health-timeout 10s --health-retries 10
+    env:
+      MS07_PG_PRUEBAS: postgres://postgres:pruebas@localhost:5432/bd_alertas?sslmode=disable
+      RABBIT_URL_PRUEBAS: amqp://guest:guest@localhost:5672/
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Calidad
+        run: make calidad
