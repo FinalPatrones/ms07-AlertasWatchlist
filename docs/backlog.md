@@ -10,10 +10,11 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 - [x] 08-nov · Política de acceso como puerto (`Abierta` hoy, `SoloPremium` con `ALERTAS_SOLO_PREMIUM`).
 - [x] 08-nov · Calidad: `Makefile`, staticcheck + golangci-lint, `calidad.yml` con PostgreSQL y RabbitMQ, colección Postman, OpenAPI en `/docs/`.
 
+- [x] 13-nov · Watchlist (AUD-168): `GET /watchlist`, `POST|DELETE /watchlist/{ticker}`, tabla `watchlist_accion` (migración 002), validación con ms02 (`habilitada`), tope `WATCHLIST_MAX`, misma política premium que las alertas. Rama `feat/ms07/watchlist/premium`. Apunte `2026-11-13-watchlist.md`.
+
 ## Pendiente
 
 - [ ] Limitar a premium: Nginx (inf04) reenvía `X-Usuario-Premium`, `ALERTAS_SOLO_PREMIUM=true` en Infisical `/ms07` y consumir `SuscripcionCancelada` para pausar reglas.
-- [ ] Watchlist (AUD-168): `GET /watchlist`, `POST|DELETE /watchlist/{ticker}`.
 - [ ] Ruta `/ms07/docs/` en `inf04-Despliegue/nginx/acciones-ud-docs.conf` y en el índice `/docs/`.
 - [ ] Limpieza periódica del outbox publicado (hoy crece sin borrar; es pequeño).
 - [ ] Comparación con el comportamiento medio de ms03 (db03) para alertas por movimiento.

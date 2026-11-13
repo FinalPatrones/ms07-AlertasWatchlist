@@ -1,6 +1,6 @@
 # Contratos — ms07 Alertas y Watchlist
 
-> **Estado:** alertas de precio implementadas (8 nov, AUD-169); los esquemas están en la especificación OpenAPI (`GET /docs/openapi.json`). Watchlist sigue en borrador.
+> **Estado:** alertas de precio (8 nov, AUD-169) y watchlist (13 nov, AUD-168) implementadas; los esquemas están en la especificación OpenAPI (`GET /docs/openapi.json`).
 
 **Convenciones de rutas**
 
@@ -11,8 +11,8 @@
 
 | Método | Ruta | Acceso | Descripción |
 |---|---|---|---|
-| GET | `/watchlist` | JWT · premium | Acciones observadas por el usuario. |
-| POST, DELETE | `/watchlist/{ticker}` | JWT · premium | Agrega o quita una acción. |
+| GET | `/watchlist` | JWT · premium | Acciones observadas por el usuario (`acciones`, `maximo`). |
+| POST, DELETE | `/watchlist/{ticker}` | JWT · premium | Agrega (valida con ms02 que esté habilitada; 201 o 200 si ya estaba) o quita (204, idempotente) una acción. Máximo 50. |
 | GET, POST | `/alertas` | JWT · premium | Lista o crea reglas (`ticker`, `direccion` SOBRE·BAJO, `umbral` hasta 4 decimales, `recurrente`). Máximo 50 activas por usuario. |
 | PATCH, DELETE | `/alertas/{id}` | JWT · premium | Edita, pausa o elimina una regla. |
 | GET | `/alertas/{id}/historial` | JWT · premium | Disparos de la regla. |

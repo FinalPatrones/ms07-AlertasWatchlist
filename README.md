@@ -9,7 +9,7 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Lenguaje / framework | Go · Gin |
 | Almacenamiento | db01 PostgreSQL (`bd_alertas`) · db05 redis-state (índice) · db04 redis-cache (ticks) · db03 MongoDB (solo lectura) |
 | Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Alertas de precio en producción (reglas, evaluación por ticks, `AlertaDisparada` con outbox). Watchlist pendiente (AUD-168). |
+| Estado | Alertas de precio en producción (reglas, evaluación por ticks, `AlertaDisparada` con outbox) y watchlist (AUD-168, 13 nov). |
 
 ## Qué hace
 
@@ -88,9 +88,25 @@ Errores `{error, mensaje}`: `datos_invalidos` (400), `sin_identidad` (401), `pre
 
 **Suscripción a precios:** ms07 hace `SUBSCRIBE ticks.{ticker}` por cada ticker con reglas activas (al cambiar una regla y cada 30 s). Así ms03 sabe qué transmitir (lee `PUBSUB CHANNELS`).
 
+## Watchlist (implementada el 13 nov, AUD-168)
+
+Detrás de inf01 en `/api/watchlist`. Usa la misma `Politica` que las alertas: con `ALERTAS_SOLO_PREMIUM=true` un usuario no premium recibe 403 `premium_requerido`.
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/watchlist` | `{acciones: [{ticker, agregadaEn}], maximo}`, la más reciente primero. |
+| POST | `/watchlist/{ticker}` | Agrega la acción: 201 nueva, 200 si ya estaba. Confirma con ms02 (`GET /acciones/{ticker}`) que exista y esté habilitada. |
+| DELETE | `/watchlist/{ticker}` | Quita la acción. Idempotente: 204 aunque no estuviera. |
+
+Errores: `datos_invalidos` (400, formato del ticker), `premium_requerido` (403), `limite_watchlist` (409, máximo `WATCHLIST_MAX`), `ticker_no_encontrado` / `ticker_no_habilitado` (422, según ms02), `catalogo_no_disponible` (503).
+
+- **ms02 caído:** a diferencia de las alertas, que aceptan la regla si ms03 no responde, la watchlist **no** agrega sin confirmar, porque la regla de AUD-168 exige que la acción esté habilitada en ms02.
+- **Datos:** tabla `watchlist_accion` (`usuario_id`, `ticker`, `agregada_en`) en `bd_alertas`, con clave `(usuario_id, ticker)`, 3FN. Un candado por usuario impide que dos altas simultáneas pasen el tope.
+- **Lo que no guarda:** el precio y el nombre de la empresa. El frontend los pide a ms03 y ms02.
+
 ## Acceso: hoy cualquier usuario, mañana solo premium
 
-`internal/acceso` define el puerto `Politica` con dos implementaciones: `Abierta` (vigente) y `SoloPremium`. La API no cambia. Para limitar a premium:
+`internal/acceso` define el puerto `Politica` con dos implementaciones: `Abierta` (vigente) y `SoloPremium`. Aplica a las alertas y a la watchlist. La API no cambia. Para limitar a premium (cuando exista ms11 y haya usuarios premium):
 
 1. **inf04 (Nginx):** reenviar la cabecera que ms01 ya devuelve en `/auth/verificar`: `auth_request_set $usuario_premium $upstream_http_x_usuario_premium;` y `proxy_set_header X-Usuario-Premium $usuario_premium;`.
 2. **Infisical `prod` `/ms07`:** `ALERTAS_SOLO_PREMIUM=true` y correr el workflow de inf05 (etiqueta `secretos`). Sin la cabecera del paso 1, `SoloPremium` niega a todos (falla cerrado).
@@ -107,6 +123,8 @@ El frontend ya muestra el muro Premium con un 403 `premium_requerido`.
 | `ALERTAS_MAX_ACTIVAS` | Infisical `/ms07` | `50` reglas ACTIVA por usuario |
 | `ALERTAS_ENFRIAMIENTO` | Infisical `/ms07` | `15m` entre avisos de una regla recurrente |
 | `MS03_URL` | — | `http://ms03:8080` (`no` = no validar el ticker) |
+| `MS02_URL` | — | `http://ms02:8000`: valida las acciones de la watchlist (`no` = no validar, solo en local) |
+| `WATCHLIST_MAX` | Infisical `/ms07` | `50` acciones por usuario |
 | `OUTBOX_INTERVALO`, `TICKS_RESINCRONIZAR`, `SALUD_TIEMPO_CHEQUEO` | — | `1s`, `30s`, `2s` |
 
 `GET /salud` muestra la política, los tickers suscritos y el estado de db01 (503 si falla), db05, db04 e inf02 (más de 100 eventos sin publicar = error).

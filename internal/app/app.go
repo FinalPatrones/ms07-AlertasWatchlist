@@ -21,6 +21,7 @@ import (
 	"github.com/FinalPatrones/ms07-AlertasWatchlist/internal/indice"
 	"github.com/FinalPatrones/ms07-AlertasWatchlist/internal/postgres"
 	"github.com/FinalPatrones/ms07-AlertasWatchlist/internal/ticks"
+	"github.com/FinalPatrones/ms07-AlertasWatchlist/internal/watchlist"
 )
 
 // App es ms07 armado: el router HTTP y los procesos de fondo.
@@ -115,6 +116,13 @@ func Armar(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 	}
 	r.GET("/salud", a.salud(chequeos, cfg.TiempoChequeo, politica.Nombre()))
 	api.Registrar(r, a.servicio, politica, log)
+	var catMS02 watchlist.Catalogo
+	if cfg.MS02URL != "" {
+		catMS02 = catalogo.NuevoMS02(cfg.MS02URL, 3*time.Second)
+	} else {
+		log.Warn("MS02_URL=no: la watchlist no valida que la acción esté habilitada en ms02")
+	}
+	api.RegistrarWatchlist(r, watchlist.NuevoServicio(postgres.NuevaWatchlist(pool), catMS02, cfg.WatchlistMax), politica, log)
 	if err := api.RegistrarDocs(r); err != nil {
 		a.Cerrar()
 		return nil, err

@@ -15,6 +15,9 @@ import (
 // MS03PorDefecto es ms03 dentro de la red backend.
 const MS03PorDefecto = "http://ms03:8080"
 
+// MS02PorDefecto es ms02 dentro de la red backend (catálogo de acciones).
+const MS02PorDefecto = "http://ms02:8000"
+
 // Config de ms07. Las URL de db01, db04, db05 e inf02 (con sus claves) llegan en
 // ms07.datos.env, que escribe el rol bases_datos de inf05. Lo demás tiene valores
 // por defecto y se cambia en Infisical prod /ms07 (llega en ms07.env).
@@ -30,6 +33,10 @@ type Config struct {
 	RabbitURL string
 	// MS03URL valida que el ticker exista. Vacía = no se valida.
 	MS03URL string
+	// MS02URL confirma que la acción de la watchlist esté habilitada. Vacía = no se valida.
+	MS02URL string
+	// WatchlistMax es el tope de acciones por usuario (WATCHLIST_MAX).
+	WatchlistMax int
 	// SoloPremium activa la política SoloPremium (ALERTAS_SOLO_PREMIUM).
 	SoloPremium bool
 	Alertas     alertas.Config
@@ -55,6 +62,7 @@ func ConfigDesdeEntorno(getenv func(string) string) (Config, error) {
 		RedisCacheURL:    valor("REDIS_CACHE_URL", ""),
 		RabbitURL:        valor("RABBITMQ_URL_SOPORTE", ""),
 		MS03URL:          valor("MS03_URL", MS03PorDefecto),
+		MS02URL:          valor("MS02_URL", MS02PorDefecto),
 		Alertas:          alertas.ConfigPorDefecto(),
 		IntervaloOutbox:  time.Second,
 		IntervaloTickers: 30 * time.Second,
@@ -62,6 +70,9 @@ func ConfigDesdeEntorno(getenv func(string) string) (Config, error) {
 	}
 	if strings.EqualFold(cfg.MS03URL, "no") {
 		cfg.MS03URL = ""
+	}
+	if strings.EqualFold(cfg.MS02URL, "no") {
+		cfg.MS02URL = ""
 	}
 	if cfg.DatabaseURL == "" {
 		return cfg, fmt.Errorf("falta DATABASE_URL (db01, bd_alertas): llega en ms07.datos.env")
@@ -76,6 +87,13 @@ func ConfigDesdeEntorno(getenv func(string) string) (Config, error) {
 			return cfg, fmt.Errorf("ALERTAS_MAX_ACTIVAS: entero de 1 a 1000, llegó %q", v)
 		}
 		cfg.Alertas.MaxActivasPorUsuario = n
+	}
+	if v := valor("WATCHLIST_MAX", ""); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 500 {
+			return cfg, fmt.Errorf("WATCHLIST_MAX: entero de 1 a 500, llegó %q", v)
+		}
+		cfg.WatchlistMax = n
 	}
 	duraciones := []struct {
 		clave   string

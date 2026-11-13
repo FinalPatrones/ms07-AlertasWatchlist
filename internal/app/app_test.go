@@ -27,16 +27,17 @@ func TestConfigDesdeEntorno(t *testing.T) {
 	}
 	cfg, err := ConfigDesdeEntorno(entorno(map[string]string{"DATABASE_URL": "postgresql://x"}))
 	if err != nil || cfg.Puerto != "8080" || cfg.SoloPremium || cfg.MS03URL != MS03PorDefecto ||
-		cfg.Alertas.MaxActivasPorUsuario != 50 || cfg.Alertas.Enfriamiento != 15*time.Minute {
+		cfg.Alertas.MaxActivasPorUsuario != 50 || cfg.Alertas.Enfriamiento != 15*time.Minute ||
+		cfg.MS02URL != MS02PorDefecto || cfg.WatchlistMax != 0 {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 	cfg, err = ConfigDesdeEntorno(entorno(map[string]string{
 		"DATABASE_URL": "postgresql://x", "ALERTAS_SOLO_PREMIUM": "true", "ALERTAS_MAX_ACTIVAS": "10",
-		"ALERTAS_ENFRIAMIENTO": "5m", "OUTBOX_INTERVALO": "2s", "MS03_URL": "no",
+		"ALERTAS_ENFRIAMIENTO": "5m", "OUTBOX_INTERVALO": "2s", "MS03_URL": "no", "MS02_URL": "no", "WATCHLIST_MAX": "20",
 		"REDIS_STATE_URL": "redis://:c@db05:6379/0", "REDIS_CACHE_URL": "redis://:c@db04:6379/0",
 	}))
 	if err != nil || !cfg.SoloPremium || cfg.Alertas.MaxActivasPorUsuario != 10 || cfg.Alertas.Enfriamiento != 5*time.Minute ||
-		cfg.IntervaloOutbox != 2*time.Second || cfg.MS03URL != "" {
+		cfg.IntervaloOutbox != 2*time.Second || cfg.MS03URL != "" || cfg.MS02URL != "" || cfg.WatchlistMax != 20 {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 	malos := []map[string]string{
@@ -44,6 +45,8 @@ func TestConfigDesdeEntorno(t *testing.T) {
 		{"ALERTAS_MAX_ACTIVAS": "0"},
 		{"ALERTAS_ENFRIAMIENTO": "ayer"},
 		{"REDIS_STATE_URL": "http://x"},
+		{"WATCHLIST_MAX": "0"},
+		{"WATCHLIST_MAX": "mil"},
 	}
 	for _, m := range malos {
 		m["DATABASE_URL"] = "postgresql://x"
@@ -61,7 +64,13 @@ func TestArmarYCorrer(t *testing.T) {
 		t.Skip("sin MS07_PG_PRUEBAS")
 	}
 	mr := miniredis.RunT(t)
+	// ms02 de mentira: toda acción está habilitada.
+	ms02 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"habilitada":true}`))
+	}))
+	defer ms02.Close()
 	cfg, err := ConfigDesdeEntorno(entorno(map[string]string{
+		"MS02_URL":     ms02.URL,
 		"DATABASE_URL": url, "REDIS_STATE_URL": "redis://" + mr.Addr() + "/0", "REDIS_CACHE_URL": "redis://" + mr.Addr() + "/1",
 		"MS03_URL": "no", "TICKS_RESINCRONIZAR": "50ms", "RABBITMQ_URL_SOPORTE": os.Getenv("RABBIT_URL_PRUEBAS"),
 		"OUTBOX_INTERVALO": "50ms",
@@ -76,7 +85,7 @@ func TestArmarYCorrer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Cerrar()
-	if _, err := a.pool.Exec(ctx, "DELETE FROM regla_alerta; DELETE FROM outbox"); err != nil {
+	if _, err := a.pool.Exec(ctx, "DELETE FROM regla_alerta; DELETE FROM outbox; DELETE FROM watchlist_accion"); err != nil {
 		t.Fatal(err)
 	}
 	termino := make(chan struct{})
@@ -90,6 +99,14 @@ func TestArmarYCorrer(t *testing.T) {
 	a.Router.ServeHTTP(w, req)
 	if w.Code != http.StatusCreated {
 		t.Fatal(w.Code, w.Body)
+	}
+	// La watchlist queda montada y valida contra ms02.
+	req = httptest.NewRequest(http.MethodPost, "/watchlist/aapl", nil)
+	req.Header.Set("X-Usuario-Id", usuario)
+	w = httptest.NewRecorder()
+	a.Router.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatal("watchlist", w.Code, w.Body)
 	}
 	esperar(t, func() bool { return len(mr.PubSubChannels("ticks.*")) == 1 })
 	mr.Publish("ticks.AAPL", `{"ticker":"AAPL","precio":"101"}`)
