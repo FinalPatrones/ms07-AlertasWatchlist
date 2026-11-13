@@ -50,13 +50,13 @@ bases-detener:
 	@docker stop ms07-it-pg ms07-it-rabbit > /dev/null 2>&1 || true
 
 local:
-	DATABASE_URL='$(PG_LOCAL)' MS03_URL=no PUERTO=$(PUERTO) go run ./cmd/servidor
+	DATABASE_URL='$(PG_LOCAL)' MS03_URL=no MS02_URL=no PUERTO=$(PUERTO) go run ./cmd/servidor
 
 # ms07 con db01 real (sin db04, db05 ni inf02: índice en memoria y eventos en el
 # outbox) y la colección contra http://localhost:$(PUERTO), con X-Usuario-* como inf01.
 integracion:
 	@go build -o bin/servidor ./cmd/servidor
-	@DATABASE_URL='$(PG_LOCAL)' MS03_URL=no PUERTO=$(PUERTO) ./bin/servidor > bin/servidor.log 2>&1 & \
+	@DATABASE_URL='$(PG_LOCAL)' MS03_URL=no MS02_URL=no PUERTO=$(PUERTO) ./bin/servidor > bin/servidor.log 2>&1 & \
 	pid=$$!; trap 'kill $$pid' EXIT; \
 	for i in $$(seq 1 30); do curl -fsS http://localhost:$(PUERTO)/salud > /dev/null 2>&1 && break; sleep 0.5; done; \
 	npx -y newman run postman/ms07-alertas.postman_collection.json -e postman/local.postman_environment.json

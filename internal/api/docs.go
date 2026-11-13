@@ -25,6 +25,10 @@ type peticionID struct {
 	ID string `path:"id" format:"uuid" description:"ID de la regla."`
 }
 
+type peticionTicker struct {
+	Ticker string `path:"ticker" example:"AAPL" description:"Símbolo de la acción (mayúsculas o minúsculas)."`
+}
+
 type peticionCrear struct {
 	CrearJSON
 }
@@ -50,10 +54,14 @@ var (
 	errorIdentidad = respuestaDoc{http.StatusUnauthorized, new(ErrorJSON), "Sin usuario: la petición no pasó por inf01 (`sin_identidad`)."}
 	errorPremium   = respuestaDoc{http.StatusForbidden, new(ErrorJSON),
 		"Con `ALERTAS_SOLO_PREMIUM=true`, el usuario no es premium (`premium_requerido`)."}
-	errorNoExiste = respuestaDoc{http.StatusNotFound, new(ErrorJSON), "La regla no existe o es de otro usuario (`regla_no_encontrada`)."}
-	errorDatos    = respuestaDoc{http.StatusBadRequest, new(ErrorJSON), "Datos inválidos (`datos_invalidos`)."}
-	errorLimite   = respuestaDoc{http.StatusConflict, new(ErrorJSON), "Llegó al máximo de reglas ACTIVA (`limite_reglas`)."}
+	errorNoExiste         = respuestaDoc{http.StatusNotFound, new(ErrorJSON), "La regla no existe o es de otro usuario (`regla_no_encontrada`)."}
+	errorDatos            = respuestaDoc{http.StatusBadRequest, new(ErrorJSON), "Datos inválidos (`datos_invalidos`)."}
+	errorLimite           = respuestaDoc{http.StatusConflict, new(ErrorJSON), "Llegó al máximo de reglas ACTIVA (`limite_reglas`)."}
+	errorPremiumWatchlist = respuestaDoc{http.StatusForbidden, new(ErrorJSON),
+		"Con `ALERTAS_SOLO_PREMIUM=true`, el usuario no es premium (`premium_requerido`): la watchlist es del plan Premium."}
 )
+
+const etiquetaWatchlist = "Watchlist"
 
 // operaciones documenta cada ruta de Registrar. TestEspecificacionCubreLasRutas
 // falla si se agrega una ruta sin documentarla.
@@ -95,6 +103,31 @@ var operaciones = []operacionDoc{
 		respuestas:  []respuestaDoc{{http.StatusOK, new(HistorialJSON), "Historial."}, errorIdentidad, errorPremium, errorNoExiste},
 	},
 	{
+		metodo: http.MethodGet, ruta: "/watchlist", etiqueta: etiquetaWatchlist, resumen: "Acciones de la watchlist del usuario",
+		descripcion: "Las agregadas más recientemente primero. El precio y el nombre de la empresa se consultan en ms03 y ms02.",
+		respuestas:  []respuestaDoc{{http.StatusOK, new(WatchlistJSON), "Watchlist."}, errorIdentidad, errorPremiumWatchlist},
+	},
+	{
+		metodo: http.MethodPost, ruta: "/watchlist/{ticker}", etiqueta: etiquetaWatchlist, resumen: "Agregar una acción a la watchlist",
+		descripcion: "ms07 confirma con ms02 que la acción existe y está habilitada. Agregarla dos veces no es un error: responde " +
+			"200 con la que ya estaba.",
+		peticion: new(peticionTicker),
+		respuestas: []respuestaDoc{
+			{http.StatusCreated, new(ItemWatchlistJSON), "Agregada."},
+			{http.StatusOK, new(ItemWatchlistJSON), "Ya estaba en la lista."},
+			errorDatos, errorIdentidad, errorPremiumWatchlist,
+			{http.StatusConflict, new(ErrorJSON), "Llegó al máximo de acciones (`limite_watchlist`)."},
+			{http.StatusUnprocessableEntity, new(ErrorJSON), "ms02 no la tiene (`ticker_no_encontrado`) o está deshabilitada (`ticker_no_habilitado`)."},
+			{http.StatusServiceUnavailable, new(ErrorJSON), "ms02 no respondió (`catalogo_no_disponible`)."},
+		},
+	},
+	{
+		metodo: http.MethodDelete, ruta: "/watchlist/{ticker}", etiqueta: etiquetaWatchlist, resumen: "Quitar una acción de la watchlist",
+		descripcion: "Idempotente: quitar una acción que no está también responde 204.",
+		peticion:    new(peticionTicker),
+		respuestas:  []respuestaDoc{{http.StatusNoContent, nil, "Quitada."}, errorDatos, errorIdentidad, errorPremiumWatchlist},
+	},
+	{
 		metodo: http.MethodPost, ruta: "/admin/alertas/reindexar", etiqueta: "Administración",
 		resumen:     "Reconstruir el índice de db05 desde db01",
 		descripcion: "Solo rol ADMINISTRADOR. db01 es la fuente de verdad; también se reconstruye al arrancar ms07.",
@@ -111,8 +144,8 @@ func Especificacion() ([]byte, error) {
 	r.Spec.Info.
 		WithTitle("ms07 · Alertas y Watchlist").
 		WithVersion("1.0.0").
-		WithDescription("Reglas de alerta de precio de Acciones UD. Montos como texto decimal. Hoy cualquier usuario " +
-			"autenticado puede usarlas; con ALERTAS_SOLO_PREMIUM=true solo los premium (403 premium_requerido).")
+		WithDescription("Reglas de alerta de precio y watchlist de Acciones UD. Montos como texto decimal. Hoy cualquier " +
+			"usuario autenticado puede usarlas; con ALERTAS_SOLO_PREMIUM=true solo los premium (403 premium_requerido).")
 	r.Spec.WithServers(
 		openapi3.Server{URL: "/api", Description: descripcionServidor("A través de inf01 (Nginx), con el JWT de ms01.")},
 		openapi3.Server{URL: "/", Description: descripcionServidor("Directo al servicio (solo red backend; requiere X-Usuario-Id).")},
