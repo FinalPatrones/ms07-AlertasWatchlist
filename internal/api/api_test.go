@@ -18,6 +18,7 @@ import (
 	"github.com/FinalPatrones/ms07-AlertasWatchlist/internal/alertas"
 	"github.com/FinalPatrones/ms07-AlertasWatchlist/internal/indice"
 	"github.com/FinalPatrones/ms07-AlertasWatchlist/internal/pruebas"
+	"github.com/FinalPatrones/ms07-AlertasWatchlist/internal/watchlist"
 )
 
 var silencio = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -38,6 +39,7 @@ func nuevoBanco(t *testing.T, politica acceso.Politica) *banco {
 	s := alertas.NuevoServicio(repo, indice.NuevaMemoria(), pruebas.Catalogo{Desconocidos: map[string]bool{"ZZZZ": true}}, cfg)
 	r := gin.New()
 	Registrar(r, s, politica, silencio)
+	RegistrarWatchlist(r, watchlist.NuevoServicio(pruebas.NuevaWatchlist(), pruebas.CatalogoMS02{}, 0), politica, silencio)
 	if err := RegistrarDocs(r); err != nil {
 		t.Fatal(err)
 	}
