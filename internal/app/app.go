@@ -31,6 +31,7 @@ type App struct {
 	relevo    *eventos.Relevo
 	publica   *eventos.PublicadorAMQP
 	ticks     *ticks.Suscriptor
+	consumo   *eventos.Consumidor
 	pool      *pgxpool.Pool
 	cerrables []func() error
 	log       *slog.Logger
@@ -67,9 +68,10 @@ func Armar(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 		cat = catalogo.NuevoMS03(cfg.MS03URL, 3*time.Second)
 	}
 
-	repo := postgres.NuevoRepositorio(pool)
+	repo := postgres.NuevoRepositorio(pool).ConMaxActivas(cfg.Alertas.MaxActivasPorUsuario)
 	var avisar func()
 	a.servicio = alertas.NuevoServicio(repo, idx, cat, cfg.Alertas, alertas.ConLogger(log),
+		alertas.ConSuscripciones(repo),
 		alertas.ConAvisoCambios(func() {
 			if avisar != nil {
 				avisar()
@@ -84,6 +86,7 @@ func Armar(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 	if cfg.RabbitURL != "" {
 		a.publica = eventos.NuevoPublicadorAMQP(eventos.ConectorAMQP(cfg.RabbitURL), 5*time.Second)
 		pub = a.publica
+		a.consumo = eventos.NuevoConsumidor(eventos.ConfigConsumidor{URL: cfg.RabbitURL}, ManejadorSuscripciones(a.servicio), log)
 	} else {
 		log.Warn("RABBITMQ_URL_SOPORTE sin configurar: AlertaDisparada queda en el outbox")
 	}
@@ -144,6 +147,11 @@ func (a *App) Correr(ctx context.Context) {
 		wg.Add(1)
 		go func() { defer wg.Done(); a.ticks.Correr(ctx) }()
 	}
+	if a.consumo != nil {
+		go func() { <-ctx.Done(); a.consumo.Detener() }()
+		wg.Add(1)
+		go func() { defer wg.Done(); a.consumo.Ejecutar() }()
+	}
 	wg.Add(1)
 	go func() { defer wg.Done(); a.relevo.Correr(ctx) }()
 	wg.Wait()
@@ -151,6 +159,9 @@ func (a *App) Correr(ctx context.Context) {
 
 // Cerrar libera las conexiones.
 func (a *App) Cerrar() {
+	if a.consumo != nil {
+		a.consumo.Detener()
+	}
 	if a.publica != nil {
 		a.publica.Cerrar()
 	}
@@ -213,5 +224,22 @@ func (a *App) salud(chequeos []chequeo, plazo time.Duration, politica string) gi
 			}
 		}
 		c.JSON(codigo, out)
+	}
+}
+
+// ManejadorSuscripciones aplica SuscripcionActivada y SuscripcionCancelada de ms11
+// (cola ms07.eventos): pausa las reglas de quien deja de ser premium y reanuda las
+// que pausó el sistema cuando vuelve a serlo. Otros tipos se confirman sin más.
+func ManejadorSuscripciones(s *alertas.Servicio) eventos.Manejador {
+	return func(ctx context.Context, cuerpo []byte) error {
+		ev, ok, err := alertas.ParsearEventoSuscripcion(cuerpo)
+		if err != nil {
+			return fmt.Errorf("%w: %w", eventos.ErrInvalido, err)
+		}
+		if !ok {
+			return nil
+		}
+		_, err = s.ProcesarSuscripcion(ctx, ev)
+		return err
 	}
 }

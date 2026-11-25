@@ -95,10 +95,18 @@ func Migrar(ctx context.Context, pool *pgxpool.Pool) error {
 // Repositorio implementa alertas.Repositorio sobre pgx.
 type Repositorio struct {
 	pool *pgxpool.Pool
+	// maxActivas limita las reglas que se reanudan al volver a ser premium (0 = sin límite).
+	maxActivas int
 }
 
 // NuevoRepositorio crea el repositorio.
 func NuevoRepositorio(pool *pgxpool.Pool) *Repositorio { return &Repositorio{pool: pool} }
+
+// ConMaxActivas fija el límite de reglas activas que respeta AplicarSuscripcion.
+func (p *Repositorio) ConMaxActivas(n int) *Repositorio {
+	p.maxActivas = n
+	return p
+}
 
 var _ alertas.Repositorio = (*Repositorio)(nil)
 
@@ -194,8 +202,10 @@ func (p *Repositorio) Guardar(ctx context.Context, r alertas.Regla, maxActivas i
 				return alertas.ErrLimiteReglas
 			}
 		}
+		// Un cambio del usuario gana sobre la pausa del sistema: la regla ya no se
+		// reanuda sola al volver a ser premium.
 		_, err = tx.Exec(ctx, `UPDATE regla_alerta SET direccion = $3, umbral = $4, recurrente = $5, estado = $6,
-			actualizada_en = $7 WHERE id = $1 AND usuario_id = $2`,
+			actualizada_en = $7, pausada_por_sistema = false WHERE id = $1 AND usuario_id = $2`,
 			r.ID, r.UsuarioID, string(r.Direccion), r.Umbral, r.Recurrente, string(r.Estado), r.ActualizadaEn)
 		return err
 	})

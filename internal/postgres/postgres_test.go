@@ -30,7 +30,7 @@ func base(t *testing.T) *pgxpool.Pool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := limpio.Exec(ctx, "DROP TABLE IF EXISTS outbox, disparo_alerta, regla_alerta, watchlist_accion, esquema_version CASCADE"); err != nil {
+	if _, err := limpio.Exec(ctx, "DROP TABLE IF EXISTS outbox, disparo_alerta, regla_alerta, watchlist_accion, evento_procesado, suscripcion_usuario, esquema_version CASCADE"); err != nil {
 		t.Fatal(err)
 	}
 	limpio.Close()
@@ -56,8 +56,8 @@ func TestMigrarEsIdempotente(t *testing.T) {
 	}
 	var n int
 	_ = pool.QueryRow(context.Background(), "SELECT count(*) FROM esquema_version").Scan(&n)
-	if n != 2 {
-		t.Fatal("dos migraciones (reglas y watchlist)", n)
+	if n != 3 {
+		t.Fatal("tres migraciones (reglas, watchlist y premium)", n)
 	}
 	if _, err := Conectar(context.Background(), "::no es una url::", 1); err == nil {
 		t.Fatal("URL inválida")

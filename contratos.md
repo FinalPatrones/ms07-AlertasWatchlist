@@ -1,6 +1,6 @@
 # Contratos — ms07 Alertas y Watchlist
 
-> **Estado:** alertas de precio (8 nov, AUD-169) y watchlist (13 nov, AUD-168) implementadas; los esquemas están en la especificación OpenAPI (`GET /docs/openapi.json`).
+> **Estado:** alertas de precio (8 nov, AUD-169), watchlist (13 nov, AUD-168) y consumo de `SuscripcionActivada`/`SuscripcionCancelada` (24 nov) implementados; los esquemas están en la especificación OpenAPI (`GET /docs/openapi.json`).
 
 **Convenciones de rutas**
 
@@ -34,5 +34,7 @@
 
 | Evento | Publicador | Efecto en ms07 |
 |---|---|---|
-| `SuscripcionActivada` | ms11 | Pendiente (con `SoloPremium`): habilita watchlist y alertas del usuario. |
-| `SuscripcionCancelada` | ms11 | Pendiente (con `SoloPremium`): pausa las reglas del usuario. |
+| `SuscripcionActivada` | ms11 | **24-nov:** reanuda las reglas que ms07 pausó al terminar la suscripción (no las que pausó el usuario), sin pasar `ALERTAS_MAX_ACTIVAS`. El acceso a la API lo da la cabecera `X-Usuario-Premium`. |
+| `SuscripcionCancelada` | ms11 | **24-nov:** con `cancelarAlFinal: false` (la suscripción terminó) pausa las reglas ACTIVA del usuario y las marca `pausada_por_sistema`. Con `cancelarAlFinal: true` y `periodoFin` futuro no hace nada: sigue premium hasta el fin del periodo, y ms11 avisa otra vez cuando termina. |
+
+Cola `ms07.eventos` en `/soporte` (la crea inf05 con su DLQ). Idempotencia por `eventId` (tabla `evento_procesado`) y orden por usuario (`suscripcion_usuario`): un evento más viejo que el último aplicado se descarta. Un cuerpo inválido va a la DLQ; si db01 falla se reintenta 3 veces y luego va a la DLQ.
