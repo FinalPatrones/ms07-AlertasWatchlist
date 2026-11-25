@@ -9,7 +9,7 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Lenguaje / framework | Go · Gin |
 | Almacenamiento | db01 PostgreSQL (`bd_alertas`) · db05 redis-state (índice) · db04 redis-cache (ticks) · db03 MongoDB (solo lectura) |
 | Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Alertas de precio en producción (reglas, evaluación por ticks, `AlertaDisparada` con outbox) y watchlist (AUD-168, 13 nov). |
+| Estado | Alertas de precio en producción (reglas, evaluación por ticks, `AlertaDisparada` con outbox), watchlist (AUD-168, 13 nov) y pausa/reanudación por los eventos de ms11 (24 nov). |
 
 ## Qué hace
 
@@ -110,7 +110,9 @@ Errores: `datos_invalidos` (400, formato del ticker), `premium_requerido` (403),
 
 1. **inf04 (Nginx):** reenviar la cabecera que ms01 ya devuelve en `/auth/verificar`: `auth_request_set $usuario_premium $upstream_http_x_usuario_premium;` y `proxy_set_header X-Usuario-Premium $usuario_premium;`.
 2. **Infisical `prod` `/ms07`:** `ALERTAS_SOLO_PREMIUM=true` y correr el workflow de inf05 (etiqueta `secretos`). Sin la cabecera del paso 1, `SoloPremium` niega a todos (falla cerrado).
-3. **Opcional:** consumir `SuscripcionCancelada` de `ms07.eventos` (la cola ya existe en inf02) para pausar las reglas de quien deja de ser premium.
+3. **Hecho (24-nov):** ms07 consume `ms07.eventos` (`internal/eventos/consumidor.go`). Cuando la suscripción termina (`SuscripcionCancelada` con `cancelarAlFinal: false`) pausa las reglas ACTIVA del usuario y las marca `pausada_por_sistema`, así dejan de evaluarse y de avisar. Con `SuscripcionActivada` reanuda solo esas, sin pasar `ALERTAS_MAX_ACTIVAS`. Una regla que el usuario pausó, o que editó después, no se toca. Una cancelación programada no pausa nada: el usuario conserva Premium hasta `periodoFin`. Idempotente por `eventId` y con descarte de eventos viejos por usuario.
+
+**Orden para activar:** desplegar el frontend con la pantalla de pago (AUD-203), comprobar que un usuario puede volverse premium y solo entonces poner `ALERTAS_SOLO_PREMIUM=true`. Si se activa antes, nadie puede pagar para desbloquearse.
 
 El frontend ya muestra el muro Premium con un 403 `premium_requerido`.
 

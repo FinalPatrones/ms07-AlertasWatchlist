@@ -38,6 +38,8 @@ type Servicio struct {
 	// alCambiar avisa que cambió el conjunto de tickers con reglas activas
 	// (el suscriptor de ticks se resincroniza). Nunca bloquea.
 	alCambiar func()
+	// suscripciones aplica los eventos de ms11 (nil = no se consumen).
+	suscripciones RepositorioSuscripciones
 
 	// enfriando evita ir a db01 en cada tick mientras una regla recurrente está en
 	// enfriamiento. Es solo un atajo: db01 decide (Disparar).
