@@ -141,3 +141,9 @@ make integracion           # ms07 contra esa base y la colección Postman (postm
 make local                 # http://localhost:8107; pase X-Usuario-Id como lo haría inf01
 make bases-detener
 ```
+
+## Licencia
+
+Software propietario. © 2026 Daniel Mateo Ballesteros Molina, Carlos Alberto Barriga Gamez, Laura Culma y Alejandro Nuñez. Todos los derechos reservados.
+
+No se permite usar, copiar, modificar, distribuir ni desplegar este código sin autorización escrita de los titulares. El docente y los evaluadores de la Universidad Distrital pueden consultarlo y ejecutarlo para revisarlo y calificarlo. Las dependencias de terceros conservan sus propias licencias. Las condiciones completas están en [`LICENSE`](LICENSE).
